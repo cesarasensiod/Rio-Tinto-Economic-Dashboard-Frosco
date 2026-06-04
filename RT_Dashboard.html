@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Frosco: Heap Leach Thermal Impact</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f4f0;--surf:#fff;--surf2:#edecea;--border:#dedad0;--border2:#bfbbb0;
+  --ink:#18170f;--ink2:#52504a;--ink3:#94918a;
+  --red:#b52828;--red-lt:#fdf0f0;
+  --amber:#975810;--amber-lt:#fdf3e6;
+  --green:#27603e;--green-lt:#eaf2ed;
+  --blue:#1b4480;--blue-lt:#eaf0fb;
+  --mono:'DM Mono',monospace;--sans:'DM Sans',sans-serif;
+  --r:5px;
+}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.6;min-height:100vh}
+
+/* ─── TOPBAR ─────────────────────────── */
+.topbar{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  background:var(--ink);height:52px;
+  display:flex;align-items:stretch;
+  border-bottom:2px solid var(--red)
+}
+.tb-brand{
+  display:flex;align-items:center;gap:9px;
+  padding:0 1.5rem;border-right:1px solid rgba(255,255,255,.1);flex-shrink:0
+}
+.tb-dot{width:8px;height:8px;background:var(--red);border-radius:50%}
+.tb-title{font-family:var(--mono);font-size:12px;color:#fff;letter-spacing:.04em}
+.tb-steps{display:flex;flex:1}
+.tb-step{
+  flex:1;display:flex;align-items:center;gap:9px;
+  padding:0 1rem;cursor:pointer;
+  border-right:1px solid rgba(255,255,255,.07);
+  transition:background .15s;position:relative;overflow:hidden
+}
+.tb-step::after{
+  content:'';position:absolute;bottom:0;left:0;right:0;height:2px;
+  background:var(--red);transform:scaleX(0);transform-origin:left;transition:transform .25s
+}
+.tb-step.active::after{transform:scaleX(1)}
+.tb-step:hover{background:rgba(255,255,255,.04)}
+.tb-step.active{background:rgba(181,40,40,.1)}
+.tb-num{
+  width:22px;height:22px;border-radius:50%;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:9px;font-weight:500;
+  background:rgba(255,255,255,.1);color:rgba(255,255,255,.35);
+  transition:all .2s
+}
+.tb-step.active .tb-num{background:var(--red);color:#fff}
+.tb-step.done .tb-num{background:var(--green);color:#fff}
+.tb-info{display:flex;flex-direction:column;gap:1px;min-width:0}
+.tb-label{font-size:9px;font-family:var(--mono);letter-spacing:.09em;text-transform:uppercase;color:rgba(255,255,255,.3);white-space:nowrap;transition:color .2s}
+.tb-step.active .tb-label,.tb-step.done .tb-label{color:rgba(255,255,255,.6)}
+.tb-result{font-family:var(--mono);font-size:11px;color:transparent;white-space:nowrap;transition:color .3s}
+.tb-step.done .tb-result,.tb-step.active .tb-result{color:rgba(255,255,255,.5)}
+
+/* ─── SCREEN SHELL ───────────────────── */
+.page{padding-top:52px}
+.screen{
+  display:none;
+  min-height:calc(100vh - 52px);
+  padding:0;
+  flex-direction:column;
+  animation:fadeIn .25s ease
+}
+.screen.active{display:flex}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+/* ─── TWO-PANE LAYOUT ────────────────── */
+/* Left pane: question + inputs. Right pane: answer + evidence */
+.pane-wrap{
+  display:grid;
+  grid-template-columns:340px 1fr;
+  flex:1;
+  min-height:calc(100vh - 52px - 64px); /* minus footer */
+}
+.pane-left{
+  background:var(--surf);
+  border-right:1px solid var(--border);
+  padding:2.5rem 2rem;
+  display:flex;flex-direction:column;gap:1.5rem;
+  overflow-y:auto
+}
+.pane-right{
+  background:var(--bg);
+  padding:2.5rem 2.5rem;
+  display:flex;flex-direction:column;gap:1.5rem;
+  overflow-y:auto
+}
+
+/* ─── QUESTION HEADER ────────────────── */
+.q-eyebrow{display:flex;align-items:center;gap:8px;margin-bottom:.6rem}
+.q-tag{
+  font-family:var(--mono);font-size:8px;font-weight:500;
+  letter-spacing:.12em;text-transform:uppercase;
+  background:var(--red);color:#fff;padding:2px 8px;border-radius:2px
+}
+.q-method{font-size:9px;font-family:var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3)}
+.q-title{font-size:20px;font-weight:600;color:var(--ink);line-height:1.25;margin-bottom:.5rem}
+.q-desc{font-size:12.5px;color:var(--ink2);line-height:1.72}
+
+/* ─── THE BIG ANSWER ─────────────────── */
+.answer-block{
+  background:var(--surf);border:1px solid var(--border);
+  border-radius:var(--r);padding:2rem 1.5rem;
+  text-align:center;position:relative
+}
+.answer-label{
+  font-family:var(--mono);font-size:9px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--ink3);margin-bottom:.6rem
+}
+.answer-val{
+  font-family:var(--mono);font-size:64px;font-weight:500;
+  line-height:1;color:var(--red);
+  transition:all .3s ease
+}
+.answer-unit{font-size:13px;color:var(--ink2);margin-top:.4rem}
+.answer-sub{font-size:11px;color:var(--ink3);margin-top:.3rem}
+.answer-block .meaning{
+  margin-top:1.2rem;padding-top:1.2rem;
+  border-top:1px solid var(--border);
+  font-size:13px;color:var(--ink2);line-height:1.7;text-align:left
+}
+
+/* ─── INPUT COMPONENTS ───────────────── */
+.field{margin-bottom:.55rem}
+.field label{
+  font-size:11px;font-weight:500;color:var(--ink2);
+  margin-bottom:3px;display:flex;align-items:center;gap:5px;flex-wrap:wrap
+}
+.field input[type=number],.field select{
+  width:100%;background:var(--surf2);border:1px solid var(--border);
+  border-radius:4px;color:var(--ink);font-family:var(--sans);
+  font-size:13px;padding:6px 9px;outline:none;transition:border-color .12s
+}
+.field input:focus,.field select:focus{border-color:var(--red);background:var(--surf)}
+.field-note{font-size:9.5px;color:var(--ink3);margin-top:2px;line-height:1.55}
+
+.probe-grid{display:grid;grid-template-columns:1fr 1fr;gap:.28rem}
+.probe-item{position:relative}
+.probe-item label{font-size:8.5px;color:var(--ink3);display:block;margin-bottom:1px}
+.probe-item input{
+  width:100%;background:var(--surf2);border:1px solid var(--border);
+  border-radius:3px;color:var(--ink);font-family:var(--mono);
+  font-size:12px;padding:4px 22px 4px 7px;outline:none;transition:border-color .12s
+}
+.probe-item input:focus{border-color:var(--red)}
+.probe-unit{position:absolute;right:6px;top:17px;font-size:8.5px;color:var(--ink3);pointer-events:none}
+
+/* segment toggle */
+.seg{display:flex;background:var(--surf2);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.seg-btn{
+  flex:1;padding:6px 8px;font-family:var(--mono);font-size:9px;
+  letter-spacing:.06em;text-transform:uppercase;
+  color:var(--ink3);background:none;border:none;cursor:pointer;
+  transition:all .12s;text-align:center;line-height:1.3
+}
+.seg-btn.on{background:var(--red);color:#fff}
+.seg-btn:hover:not(.on){color:var(--ink);background:var(--border)}
+
+/* ─── CARDS / EVIDENCE ───────────────── */
+.card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:.95rem 1.1rem}
+.card-title{
+  font-family:var(--mono);font-size:8.5px;font-weight:500;letter-spacing:.11em;
+  text-transform:uppercase;color:var(--ink3);
+  margin-bottom:.75rem;padding-bottom:.5rem;border-bottom:1px solid var(--border)
+}
+.card-note{
+  font-size:11px;color:var(--ink2);
+  margin-top:.65rem;padding:.5rem .75rem;
+  background:var(--surf2);border-radius:3px;line-height:1.6
+}
+
+/* ─── CALLOUTS ───────────────────────── */
+.callout{padding:.65rem .85rem;border-radius:4px;font-size:11.5px;line-height:1.65}
+.callout.amber{background:var(--amber-lt);border-left:3px solid var(--amber);color:#4a2c06}
+.callout.blue{background:var(--blue-lt);border-left:3px solid var(--blue);color:#0e2a56}
+.callout.green{background:var(--green-lt);border-left:3px solid var(--green);color:#183828}
+.callout.red{background:var(--red-lt);border-left:3px solid var(--red);color:#5a1616}
+
+/* ─── FORMULA ────────────────────────── */
+.formula{
+  background:var(--surf2);border:1px solid var(--border);
+  border-left:2px solid var(--blue);
+  border-radius:4px;padding:.6rem .85rem;
+  font-family:var(--mono);font-size:11px;color:var(--ink2);line-height:1.9
+}
+
+/* ─── SECTION DIVIDER ────────────────── */
+.sdiv{
+  font-family:var(--mono);font-size:8px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--ink3);
+  display:flex;align-items:center;gap:.5rem;margin:.3rem 0
+}
+.sdiv::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* ─── MINE SELECTOR ──────────────────── */
+.mine-grid{display:flex;flex-direction:column;gap:.4rem}
+.mine-card{
+  background:var(--surf2);border:1px solid var(--border);
+  border-radius:var(--r);padding:.7rem .9rem;
+  cursor:pointer;transition:all .12s;
+  display:flex;align-items:flex-start;gap:.75rem
+}
+.mine-card:hover{border-color:var(--border2)}
+.mine-card.active{border-color:var(--red);background:var(--red-lt)}
+.mine-radio{
+  width:14px;height:14px;border-radius:50%;
+  border:2px solid var(--border2);margin-top:2px;flex-shrink:0;
+  transition:all .12s;display:flex;align-items:center;justify-content:center
+}
+.mine-card.active .mine-radio{border-color:var(--red);background:var(--red)}
+.mine-radio::after{content:'';width:4px;height:4px;border-radius:50%;background:#fff;opacity:0;transition:opacity .12s}
+.mine-card.active .mine-radio::after{opacity:1}
+.mine-body{flex:1;min-width:0}
+.mine-name{font-weight:600;font-size:12.5px;color:var(--ink);margin-bottom:1px}
+.mine-loc{font-size:10px;color:var(--ink3);margin-bottom:.3rem;font-family:var(--mono)}
+.mine-pill{
+  font-size:7.5px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em;
+  padding:2px 6px;border-radius:2px;display:inline-block
+}
+.mine-pill.acid{background:var(--blue-lt);color:var(--blue);border:1px solid rgba(27,68,128,.2)}
+.mine-pill.bio{background:var(--green-lt);color:var(--green);border:1px solid rgba(39,96,62,.2)}
+.mine-pill.illus{background:var(--amber-lt);color:var(--amber);border:1px solid rgba(151,88,16,.2)}
+
+/* ─── MONTH BAR ──────────────────────── */
+.tbar{display:flex;height:14px;border-radius:3px;overflow:hidden;margin:.4rem 0}
+.tseg{transition:flex .3s;display:flex;align-items:center;justify-content:center;font-size:7.5px;font-family:var(--mono);font-weight:500;color:#fff;overflow:hidden;min-width:0}
+.tlegend{display:flex;gap:10px;flex-wrap:wrap}
+.tlegend span{font-size:9px;color:var(--ink3)}
+
+/* ─── COST TABLE ─────────────────────── */
+.ctable{width:100%;border-collapse:collapse;font-size:12px}
+.ctable th{font-family:var(--mono);font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);padding:.5rem .7rem;border-bottom:1px solid var(--border);text-align:left;font-weight:500}
+.ctable td{padding:.55rem .7rem;border-bottom:1px solid var(--border);color:var(--ink2)}
+.ctable tr:last-child td{border-bottom:none}
+.ctable .mono{font-family:var(--mono);font-size:11px}
+.ctable .good{color:var(--green);font-weight:500}
+.ctable .marginal{color:var(--amber);font-weight:500}
+.ctable .hi td{background:var(--surf2)}
+
+/* ─── SUMMARY NARRATIVE ──────────────── */
+.narrative{
+  background:var(--surf);border:1px solid var(--border);
+  border-left:3px solid var(--red);
+  border-radius:var(--r);padding:1.5rem;
+  font-size:14px;color:var(--ink2);line-height:1.85
+}
+.narrative strong{color:var(--ink)}
+.narrative .n-num{
+  font-family:var(--mono);font-size:22px;font-weight:500;
+  color:var(--red);display:inline;line-height:1
+}
+
+.sum-4{display:grid;grid-template-columns:repeat(4,1fr);gap:.65rem;margin-bottom:1rem}
+.sum-tile{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:1rem;border-top:3px solid var(--border2)}
+.sum-tile.red{border-top-color:var(--red)}.sum-tile.green{border-top-color:var(--green)}
+.sum-tile.blue{border-top-color:var(--blue)}.sum-tile.amber{border-top-color:var(--amber)}
+.sum-tile-label{font-size:8px;font-family:var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);margin-bottom:4px}
+.sum-tile-val{font-family:var(--mono);font-size:22px;font-weight:500;color:var(--ink);line-height:1;margin-bottom:2px}
+.sum-tile-desc{font-size:10.5px;color:var(--ink3);line-height:1.5}
+
+/* ─── FOOTER NAV ─────────────────────── */
+.footer-nav{
+  height:64px;background:var(--surf);border-top:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 2.5rem;flex-shrink:0
+}
+.fn-hint{font-size:11px;color:var(--ink3);font-family:var(--mono)}
+.fn-hint strong{color:var(--ink);font-weight:500}
+.btn-next{
+  background:var(--red);color:#fff;border:none;border-radius:4px;
+  font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+  padding:10px 22px;cursor:pointer;transition:background .12s
+}
+.btn-next:hover{background:#8f2020}
+.btn-next::after{content:' →'}
+.btn-back{
+  background:none;color:var(--ink3);border:1px solid var(--border);
+  border-radius:4px;font-family:var(--mono);font-size:10px;
+  letter-spacing:.09em;text-transform:uppercase;
+  padding:9px 18px;cursor:pointer;transition:all .12s
+}
+.btn-back:hover{color:var(--ink);border-color:var(--border2)}
+.btn-back::before{content:'← '}
+
+@media(max-width:860px){
+  .pane-wrap{grid-template-columns:1fr}
+  .pane-left{border-right:none;border-bottom:1px solid var(--border)}
+  .sum-4{grid-template-columns:1fr 1fr}
+  .mine-grid{flex-direction:column}
+}
+</style>
+</head>
+<body>
+
+<!-- TOP PROGRESS BAR -->
+<div class="topbar">
+  <div class="tb-brand">
+    <div class="tb-dot"></div>
+    <span class="tb-title">Frosco × Rio Tinto</span>
+  </div>
+  <div class="tb-steps">
+    <div class="tb-step active" id="tb0" onclick="goTo(0)">
+      <div class="tb-num">1</div>
+      <div class="tb-info">
+        <div class="tb-label">Material</div>
+        <div class="tb-result" id="tr0">—</div>
+      </div>
+    </div>
+    <div class="tb-step" id="tb1" onclick="goTo(1)">
+      <div class="tb-num">2</div>
+      <div class="tb-info">
+        <div class="tb-label">Arrhenius</div>
+        <div class="tb-result" id="tr1">—</div>
+      </div>
+    </div>
+    <div class="tb-step" id="tb2" onclick="goTo(2)">
+      <div class="tb-num">3</div>
+      <div class="tb-info">
+        <div class="tb-label">Operations</div>
+        <div class="tb-result" id="tr2">—</div>
+      </div>
+    </div>
+    <div class="tb-step" id="tb3" onclick="goTo(3)">
+      <div class="tb-num">4</div>
+      <div class="tb-info">
+        <div class="tb-label">Dead Zone</div>
+        <div class="tb-result" id="tr3">—</div>
+      </div>
+    </div>
+    <div class="tb-step" id="tb4" onclick="goTo(4)">
+      <div class="tb-num">5</div>
+      <div class="tb-info">
+        <div class="tb-label">Summary</div>
+        <div class="tb-result" id="tr4">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page">
+
+<!-- ═══════════════════════════════════════
+  SCREEN 1 — MATERIAL
+═══════════════════════════════════════ -->
+<div class="screen active" id="s0">
+  <div class="pane-wrap">
+
+    <!-- LEFT: question + inputs -->
+    <div class="pane-left">
+      <div>
+        <div class="q-eyebrow"><span class="q-tag">Step 01</span><span class="q-method">Material</span></div>
+        <h2 class="q-title">What is the foam's thermal conductivity?</h2>
+        <p class="q-desc">Enter thermocouple readings from the column experiment. The marble bed acts as a calibrated heat flux meter. Its known k and temperature drop give the heat flux, which back-calculates the foam's k via Fourier's Law.</p>
+      </div>
+
+      <div>
+        <div class="sdiv">Column geometry</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.4rem">
+          <div class="field">
+            <label>Foam thickness (mm)</label>
+            <input type="number" id="i-ft" value="33" min="5" max="200" oninput="recalcLab()">
+          </div>
+          <div class="field">
+            <label>Marble length (mm)</label>
+            <input type="number" id="i-ml" value="147" min="20" max="500" oninput="recalcLab()">
+          </div>
+          <div class="field">
+            <label>Marble k (W/m·K)</label>
+            <input type="number" id="i-km" value="0.15" step="0.01" min="0.05" max="1.0" oninput="recalcLab()">
+            <div class="field-note">0.15 W/m·K, glass bead packed bed in air, void fraction ~0.36 (Jayachandran & Reddy, 2019), as used in §5.1.4.</div>
+          </div>
+          <div class="field">
+            <label>Probes</label>
+            <select id="i-np" onchange="buildProbes()">
+              <option value="4">4</option><option value="6">6</option>
+              <option value="8" selected>8</option><option value="10">10</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sdiv">Thermocouple readings (P1 = heater, P_top = surface)</div>
+        <div class="probe-grid" id="probe-inputs"></div>
+        <div class="field-note" style="margin-top:.4rem">Default values show a representative test profile. Replace with your measured temperatures.</div>
+      </div>
+
+      <div class="formula">
+        q = k_marble × ΔT_marble / L_marble<br>
+        k_foam = q × L_foam / ΔT_foam
+      </div>
+    </div>
+
+    <!-- RIGHT: answer -->
+    <div class="pane-right">
+
+      <div class="answer-block">
+        <div class="answer-label">Foam thermal conductivity (dry)</div>
+        <div class="answer-val" id="o-k">—</div>
+        <div class="answer-unit">W/m·K</div>
+        <div class="answer-sub" id="o-k-sub">Enter probe readings to calculate</div>
+        <div class="meaning" id="lab-meaning">—</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Temperature profile: heater to surface</div>
+        <div style="height:180px"><canvas id="ch-profile"></canvas></div>
+        <div class="card-note">The gradient across the marble section gives the heat flux q. The gradient across the foam gives k. The steeper the foam gradient relative to the marble, the lower the k.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">How does your foam compare?</div>
+        <div style="height:140px"><canvas id="ch-mats"></canvas></div>
+      </div>
+
+    </div>
+  </div>
+  <div class="footer-nav">
+    <div class="fn-hint">k = <strong id="fn-k">—</strong> W/m·K carries into all subsequent calculations</div>
+    <button class="btn-next" onclick="goTo(1)">Kinetic uplift</button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════
+  SCREEN 2 — ARRHENIUS
+═══════════════════════════════════════ -->
+<div class="screen" id="s1">
+  <div class="pane-wrap">
+
+    <div class="pane-left">
+      <div>
+        <div class="q-eyebrow"><span class="q-tag">Step 02</span><span class="q-method">Method 1: Theoretical Ceiling</span></div>
+        <h2 class="q-title">How does the foam's thermal uplift change the leaching rate?</h2>
+        <p class="q-desc">Using the Arrhenius equation for chalcopyrite in the surface-reaction-controlled regime, the temperature uplift derived from your measured k gives the theoretical rate gain. This is a chemistry result, not an operational projection.</p>
+      </div>
+
+      <div>
+        <div class="sdiv">Baseline scenario</div>
+        <div class="field">
+          <label>Heap surface temperature without foam</label>
+          <div class="seg" id="seg-t1">
+            <button class="seg-btn" onclick="setT1(5,this)">5°C<br><span style="font-size:8px;opacity:.55">cold</span></button>
+            <button class="seg-btn on" onclick="setT1(10,this)">10°C<br><span style="font-size:8px;opacity:.55">typical</span></button>
+            <button class="seg-btn" onclick="setT1(15,this)">15°C<br><span style="font-size:8px;opacity:.55">mild</span></button>
+          </div>
+          <div class="field-note" style="margin-top:.35rem">Baseline surface temperature during cold months without foam.</div>
+        </div>
+
+        <div class="field" style="margin-top:.5rem">
+          <label>Surface temperature uplift ΔT (°C)</label>
+          <input type="number" id="a-dt" value="6.5" min="1" max="20" step="0.5" oninput="recalcArr()">
+          <div class="field-note">ΔT from the resistance model (Eq. 8) with k = 0.09 W/m·K and interior–ambient differential of 7°C, giving +6.5°C. Adjust to test sensitivity.</div>
+        </div>
+
+        <div style="background:var(--surf2);border:1px solid var(--border);border-radius:4px;padding:.55rem .8rem;font-size:11.5px;color:var(--ink2);margin-bottom:.5rem">
+          k from Step 01: <strong style="font-family:var(--mono);color:var(--red)" id="a-k-display">—</strong> W/m·K
+          <span id="a-k-hint" style="color:var(--ink3);font-size:10px;margin-left:4px">(enter probe readings to update)</span>
+        </div>
+
+        <div class="field" style="margin-top:.5rem">
+          <label>Activation energy Eₐ (kJ/mol)</label>
+          <input type="number" id="a-ea" value="80" min="60" max="100" step="0.1" oninput="recalcArr()">
+          <div class="field-note">80 kJ/mol, surface-reaction-controlled chalcopyrite leaching in H₂SO₄ (Kaplun et al., 2011), as used in §8.1.1.</div>
+        </div>
+      </div>
+
+      <div class="callout blue">
+        Default ΔT = 6.5°C from the resistance model (k = 0.09, tdiff = 7°C). At t₁ = 10°C and Eₐ = 80 kJ/mol this gives r ≈ 2.15× and ~$5.3M, consistent with the thesis ceiling.
+      </div>
+
+      <div>
+        <div class="sdiv">Reference heap: Kennecott test (Marsden et al., 2006)</div>
+        <div style="font-size:12px;color:var(--ink2);line-height:1.75;background:var(--surf2);border:1px solid var(--border);border-radius:4px;padding:.75rem .9rem">
+          <strong style="color:var(--ink)">484 t Cu/yr</strong> from <strong style="color:var(--ink)">60,000 m²</strong> (6 ha) at 0.28% Cu grade.<br>
+          960,000 t ore, 18-month leach, 27% recovery.<br>
+          <span style="color:var(--ink3);font-size:10px">Rio Tinto / Kennecott Utah Copper, Utah, USA.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane-right">
+
+      <div class="answer-block">
+        <div class="answer-label">Arrhenius rate ratio k₂/k₁</div>
+        <div class="answer-val" id="a-ratio">—</div>
+        <div class="answer-unit">× faster leaching rate constant</div>
+        <div class="answer-sub" id="a-sub">T₁ = ? · T₂ = ? · Eₐ = 80 kJ/mol</div>
+        <div class="meaning">
+          Applied to the Kennecott reference heap: approximately
+          <strong id="a-extracu">—</strong> additional tonnes of copper per year,
+          worth <strong id="a-rev">—</strong> at $9,500/t.
+          <span style="display:block;margin-top:.4rem;font-size:11px;color:var(--ink3)">Theoretical ceiling. Assumes rate increase translates linearly to production. Passivation and diffusion not modelled.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Arrhenius curve: rate constant vs temperature</div>
+        <div style="height:195px"><canvas id="ch-arr"></canvas></div>
+        <div class="card-note">Blue ▲ = heap surface without foam · Green ● = with foam. The vertical gap is the rate gain. Y-axis is a multiplier on the surface reaction speed, not an absolute leaching rate.</div>
+      </div>
+
+      <div>
+        <div class="sdiv">Foam material cost context: 5cm, bulk pricing</div>
+        <table class="ctable">
+          <thead>
+            <tr>
+              <th>Reapplication</th>
+              <th>Cost/m²/yr</th>
+              <th>Total/yr (60,000 m²)</th>
+              <th>vs revenue uplift</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hi">
+              <td>Monthly (12×/yr)</td>
+              <td class="mono">£4.80 (~$5)</td>
+              <td class="mono">£288,000 (~$0.31M)</td>
+              <td class="mono good" id="ct-mo">—</td>
+            </tr>
+            <tr>
+              <td>Weekly (52×/yr)</td>
+              <td class="mono">£20.80 (~$22)</td>
+              <td class="mono">£1.25M (~$1.34M)</td>
+              <td class="mono marginal" id="ct-wk">—</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="field-note" style="padding:.35rem 0">£0.40/m² per application at 5cm, bulk (~100 IBCs). Foam longevity under acid irrigation is uncharacterised — reapplication frequency is the key unknown.</div>
+      </div>
+
+    </div>
+  </div>
+  <div class="footer-nav">
+    <button class="btn-back" onclick="goTo(0)">Back</button>
+    <div class="fn-hint">Rate ratio <strong id="fn-ratio">—</strong>× carries forward</div>
+    <button class="btn-next" onclick="goTo(2)">Operational months</button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════
+  SCREEN 3 — OPERATIONS / CLIMATE
+═══════════════════════════════════════ -->
+<div class="screen" id="s2">
+  <div class="pane-wrap">
+
+    <div class="pane-left">
+      <div>
+        <div class="q-eyebrow"><span class="q-tag">Step 03</span><span class="q-method">Method 2: Season Extension</span></div>
+        <h2 class="q-title">How many months does cold shut operations down?</h2>
+        <p class="q-desc">When heap surface temperatures fall below 0°C, leaching stops. Based on cold-climate operations, this can cut availability to 8 months per year (Kappes & Jeanne-Rose, 2014). Foam insulation could recover some of those months.</p>
+      </div>
+
+      <div>
+        <div class="sdiv">Select a mine</div>
+        <div class="mine-grid" id="mine-grid"></div>
+      </div>
+
+      <div>
+        <div class="sdiv">Parameters</div>
+        <div class="field">
+          <label>Operational threshold</label>
+          <select id="c-thresh" onchange="renderClimate()">
+            <option value="0" selected>0°C (freezing point, hard physical limit)</option>
+            <option value="2">2°C — operational safety margin</option>
+            <option value="5">5°C (conservative practice)</option>
+          </select>
+          <div class="field-note">0°C is when aqueous acid freezes. Higher values are operational buffers.</div>
+        </div>
+        <div class="field">
+          <label>Interior–ambient temperature difference</label>
+          <div class="seg" id="seg-td">
+            <button class="seg-btn" onclick="setTd(5,this)">5°C<br><span style="font-size:8px;opacity:.55">low</span></button>
+            <button class="seg-btn on" onclick="setTd(7,this)">7°C<br><span style="font-size:8px;opacity:.55">thesis default</span></button>
+            <button class="seg-btn" onclick="setTd(15,this)">15°C<br><span style="font-size:8px;opacity:.55">high</span></button>
+          </div>
+          <div class="field-note" style="margin-top:.35rem">Self-heating from sulphide oxidation. Marsden et al. measured 30–50°C at Kennecott.</div>
+        </div>
+        <div style="background:var(--surf2);border:1px solid var(--border);border-radius:4px;padding:.55rem .8rem;font-size:11.5px;color:var(--ink2)">
+          Surface ΔT from foam: <strong style="font-family:var(--mono);color:var(--green)" id="c-dt">—</strong>°C
+          <span style="color:var(--ink3);font-size:10px;margin-left:4px">(k = <span id="c-k">—</span> W/m·K, 5cm)</span>
+        </div>
+      </div>
+
+      <div id="weather-status" class="callout amber">Select a mine to load weather data.</div>
+      <div class="card" id="oyu-card" style="display:none">
+        <div class="card-title">Illustrative case only</div>
+        <p style="font-size:11.5px;color:var(--ink2);line-height:1.65">Oyu Tolgoi is currently open-pit and underground — <strong>no heap leach operation exists here</strong>. Shown to illustrate extreme cold-climate potential. Not a projection or proposal.</p>
+      </div>
+    </div>
+
+    <div class="pane-right">
+
+      <div class="answer-block">
+        <div class="answer-label">Additional operational months per year</div>
+        <div class="answer-val" id="c-extra">—</div>
+        <div class="answer-unit" id="c-mine-label">months recovered by foam insulation</div>
+        <div class="answer-sub" id="c-sub">Select a mine above</div>
+        <div class="meaning" id="c-meaning">—</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" id="c-chart-label">Monthly surface temperature</div>
+        <div style="height:200px"><canvas id="ch-climate"></canvas></div>
+        <div style="margin-top:.55rem" id="tbar-wrap"></div>
+      </div>
+
+      <div class="card" id="mintemp-card" style="display:none">
+        <div class="card-title">Mean daily minimum temperature: freeze-risk nights</div>
+        <div style="height:120px"><canvas id="ch-mintemp"></canvas></div>
+        <div class="card-note">Even in months where the mean is above threshold, nights may dip below 0°C, causing freeze-thaw damage. Red bars = months with freeze risk.</div>
+      </div>
+
+    </div>
+  </div>
+  <div class="footer-nav">
+    <button class="btn-back" onclick="goTo(1)">Back</button>
+    <div class="fn-hint"><strong id="fn-months">—</strong> additional months carries forward</div>
+    <button class="btn-next" onclick="goTo(3)">Dead zone</button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════
+  SCREEN 4 — DEAD ZONE
+═══════════════════════════════════════ -->
+<div class="screen" id="s3">
+  <div class="pane-wrap">
+
+    <div class="pane-left">
+      <div>
+        <div class="q-eyebrow"><span class="q-tag">Step 04</span><span class="q-method">Method 3: Cold Shell</span></div>
+        <h2 class="q-title">How much of the heap is in the cold dead zone?</h2>
+        <p class="q-desc">In cold climates, the outer shell of a heap (typically 1.0–1.5 m) drops below the leaching threshold in winter, creating a sub-leached zone. Foam on the surface could bring this volume back above threshold.</p>
+      </div>
+
+      <div class="callout amber">
+        <strong>Confidence: Low.</strong> Geometry only. Recovery also depends on solution channelling and ore heterogeneity.
+      </div>
+
+      <div>
+        <div class="sdiv">Heap dimensions</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.4rem">
+          <div class="field">
+            <label>Width W (m)</label>
+            <input type="number" id="sh-w" value="500" min="50" max="2000" step="10" oninput="recalcShell()">
+          </div>
+          <div class="field">
+            <label>Length L (m)</label>
+            <input type="number" id="sh-l" value="1000" min="50" max="5000" step="10" oninput="recalcShell()">
+          </div>
+          <div class="field">
+            <label>Height H (m)</label>
+            <input type="number" id="sh-h" value="8" min="2" max="30" step="0.5" oninput="recalcShell()">
+          </div>
+          <div class="field">
+            <label>Slope (H:V)</label>
+            <input type="number" id="sh-sl" value="2.0" min="1" max="5" step="0.25" oninput="recalcShell()">
+            <div class="field-note">2H:1V standard (Lupo 2008).</div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Cold shell thickness</label>
+          <div class="seg" id="seg-sh">
+            <button class="seg-btn" onclick="setSh(1.0,this)">1.0m<br><span style="font-size:8px;opacity:.55">optimistic</span></button>
+            <button class="seg-btn on" onclick="setSh(1.25,this)">1.25m<br><span style="font-size:8px;opacity:.55">midpoint</span></button>
+            <button class="seg-btn" onclick="setSh(1.5,this)">1.5m<br><span style="font-size:8px;opacity:.55">conservative</span></button>
+          </div>
+          <div class="field-note" style="margin-top:.35rem">Literature range 1.0–1.5 m. Requires site-specific validation.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane-right">
+
+      <div class="answer-block">
+        <div class="answer-label">Cold shell as % of total heap volume</div>
+        <div class="answer-val" id="sh-pct">—</div>
+        <div class="answer-unit">% of heap volume below leaching threshold in winter</div>
+        <div class="meaning">
+          Shell volume: <strong id="sh-vol">—</strong> m³ out of
+          <strong id="sh-total">—</strong> m³ total.
+          <span style="display:block;margin-top:.4rem;font-size:11px;color:var(--ink3)">No economic output — recovery deficit in the cold shell requires site-specific thermal modelling.</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <div class="footer-nav">
+    <button class="btn-back" onclick="goTo(2)">Back</button>
+    <div class="fn-hint">Shell = <strong id="fn-shell">—</strong>% carries forward</div>
+    <button class="btn-next" onclick="goTo(4)">Summary</button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════
+  SCREEN 5 — SUMMARY
+═══════════════════════════════════════ -->
+<div class="screen" id="s4">
+  <div class="pane-wrap" style="grid-template-columns:1fr">
+
+    <div class="pane-right" style="max-width:880px;margin:0 auto;width:100%">
+
+      <div>
+        <div class="q-eyebrow"><span class="q-tag">Summary</span><span class="q-method">Three methods · One material</span></div>
+        <h2 class="q-title">What does foam insulation mean for copper leaching?</h2>
+      </div>
+
+      <div class="narrative" id="sum-narrative">Complete all four steps to generate the summary.</div>
+
+      <div class="sum-4">
+        <div class="sum-tile red">
+          <div class="sum-tile-label">01 · k value</div>
+          <div class="sum-tile-val" id="ss-k">—</div>
+          <div class="sum-tile-desc">W/m·K thermal conductivity, from column experiment</div>
+        </div>
+        <div class="sum-tile blue">
+          <div class="sum-tile-label">02 · Rate ratio</div>
+          <div class="sum-tile-val" id="ss-ratio">—</div>
+          <div class="sum-tile-desc">× Arrhenius rate uplift, +6.5°C uplift, Eₐ = 80 kJ/mol</div>
+        </div>
+        <div class="sum-tile green">
+          <div class="sum-tile-label">03 · Months gained</div>
+          <div class="sum-tile-val" id="ss-months">—</div>
+          <div class="sum-tile-desc">additional operational months/yr, at selected site</div>
+        </div>
+        <div class="sum-tile amber">
+          <div class="sum-tile-label">04 · Dead zone</div>
+          <div class="sum-tile-val" id="ss-shell">—</div>
+          <div class="sum-tile-desc">% of heap volume in cold shell (geometric estimate)</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Foam material cost: 5cm, bulk pricing at £0.40/m² per application</div>
+        <table class="ctable">
+          <thead>
+            <tr>
+              <th>Reapplication</th>
+              <th>Annual cost/m²</th>
+              <th>For 60,000 m² reference heap</th>
+              <th>Theoretical revenue uplift</th>
+              <th>Ratio</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hi">
+              <td>Monthly (12×/yr)</td>
+              <td class="mono">£4.80/m²</td>
+              <td class="mono">~£288,000/yr</td>
+              <td class="mono" id="ss-rev">—</td>
+              <td class="mono good" id="ss-rmo">—</td>
+            </tr>
+            <tr>
+              <td>Weekly (52×/yr)</td>
+              <td class="mono">£20.80/m²</td>
+              <td class="mono">~£1.25M/yr</td>
+              <td class="mono" id="ss-rev2">—</td>
+              <td class="mono marginal" id="ss-rwk">—</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="callout amber" style="margin-top:.75rem">All figures are theoretical ceilings. Foam longevity under acid irrigation is uncharacterised — this is the key direction for future experimental validation.</div>
+      </div>
+
+    </div>
+  </div>
+  <div class="footer-nav">
+    <button class="btn-back" onclick="goTo(3)">Back</button>
+    <div class="fn-hint">All results compiled</div>
+    <button class="btn-next" style="background:var(--green)" onclick="goTo(0)">Start over</button>
+  </div>
+</div>
+
+</div><!-- /page -->
+
+<script>
+// ════════════════════════════════════════
+// CONSTANTS
+// ════════════════════════════════════════
+const R_GAS=8.314, R_AIR=0.04;
+// GBP/USD implied by thesis cost table: £288k monthly = ~$0.31M → rate ≈ 1.076
+const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const CU_PRICE=9500, REF_PROD=484, REF_AREA=60000;
+const COST_APP=0.40; // £/m² per application
+const MO_COST_YR=COST_APP*12*REF_AREA; // £/yr monthly
+const WK_COST_YR=COST_APP*52*REF_AREA; // £/yr weekly
+const GBP_USD=1.076;
+
+let charts={}, wxCache={}, selMine=0;
+let K=null, ratio=null, extra=null, shellPct=null, arrDT=5;
+let t1=10, tdiff=7, shellT=1.25;
+
+// ════════════════════════════════════════
+// NAVIGATION
+// ════════════════════════════════════════
+let cur=0;
+function goTo(i){
+  document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('active',j===i));
+  document.querySelectorAll('.tb-step').forEach((s,j)=>{
+    s.classList.toggle('active',j===i);
+    s.classList.toggle('done',j<i);
+  });
+  cur=i; window.scrollTo(0,0);
+  if(i===4) buildSummary();
+}
+
+// ════════════════════════════════════════
+// UTILS
+// ════════════════════════════════════════
+function fK(v){return(!v||isNaN(v)||!isFinite(v))?'—':v.toFixed(3);}
+function fN(v,d=0){return isNaN(v)||!isFinite(v)?'—':v.toLocaleString(undefined,{maximumFractionDigits:d});}
+function fM(v){return v>=1e6?'$'+(v/1e6).toFixed(1)+'M':'$'+fN(v,0);}
+function mkC(id,type,data,opts){
+  if(charts[id])charts[id].destroy();
+  const el=document.getElementById(id);if(!el)return;
+  charts[id]=new Chart(el,{type,data,options:{
+    responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{labels:{color:'#94918a',font:{size:10},boxWidth:10}}},
+    scales:{
+      x:{ticks:{color:'#94918a',font:{size:10}},grid:{color:'rgba(0,0,0,.04)'}},
+      y:{ticks:{color:'#94918a',font:{size:10}},grid:{color:'rgba(0,0,0,.04)'}}
+    },
+    ...opts
+  }});
+}
+
+// ════════════════════════════════════════
+// SCREEN 1 — LAB
+// ════════════════════════════════════════
+let np=8;
+const PDEFS=[50.0,46.4,42.7,39.1,35.4,31.8,28.2,20.0];
+const MATS=[
+  {n:'EPS polystyrene',k:0.034,c:'#1b4480'},
+  {n:'Your foam',k:null,c:'#b52828'},
+  {n:'Frosco best proxy',k:0.090,c:'#e07060'},
+  {n:'HDPE geotextile',k:0.400,c:'#975810'},
+];
+
+function buildProbes(){
+  np=+document.getElementById('i-np').value;
+  const g=document.getElementById('probe-inputs'); g.innerHTML='';
+  const d=PDEFS.length>=np?PDEFS.slice(0,np):Array.from({length:np},(_,i)=>Math.round(60-i*(39/(np-1))));
+  for(let i=0;i<np;i++){
+    const el=document.createElement('div'); el.className='probe-item';
+    el.innerHTML=`<label>P${i+1}${i===0?' (heater)':i===np-1?' (surface)':''}</label>
+      <input type="number" id="p${i}" value="${d[i]}" step="0.1" oninput="recalcLab()">
+      <span class="probe-unit">°C</span>`;
+    g.appendChild(el);
+  }
+  recalcLab();
+}
+
+function recalcLab(){
+  const ft=+document.getElementById('i-ft').value;
+  const ml=+document.getElementById('i-ml').value;
+  const km=+document.getElementById('i-km').value;
+  const probes=[];
+  for(let i=0;i<np;i++){const e=document.getElementById('p'+i);if(e)probes.push(+e.value);}
+  if(probes.length<2)return;
+  const Tb=probes[0], Trt=probes[np-2], Ts=probes[np-1];
+  const dTm=Tb-Trt, q=km*dTm/(ml/1000), dTf=Trt-Ts;
+  const kf=(dTf>0.1&&q>0)?q*(ft/1000)/dTf:NaN;
+  K=isFinite(kf)?kf:null;
+
+  document.getElementById('o-k').textContent=fK(kf);
+  document.getElementById('o-k-sub').textContent=K?`q = ${q.toFixed(1)} W/m²  ·  ΔT_foam = ${dTf.toFixed(1)}°C`:'Check readings: ΔT_foam ≤ 0';
+  document.getElementById('fn-k').textContent=fK(kf);
+  document.getElementById('tr0').textContent=K?'k = '+kf.toFixed(3)+'  W/m·K':'—';
+
+  // Meaning
+  const m=document.getElementById('lab-meaning');
+  if(!K||!isFinite(kf)||kf<=0){m.textContent='—';return;}
+  if(kf<0.05)m.innerHTML=`<span style="color:var(--green);font-weight:600">Excellent.</span> Better than EPS polystyrene (0.034 W/m·K). Confirm with repeat tests.`;
+  else if(kf<0.09)m.innerHTML=`<span style="color:var(--green);font-weight:600">Good.</span> Better than Frosco's best proxy (0.09 W/m·K). Validate with repeat tests.`;
+  else if(kf<0.20)m.innerHTML=`<span style="color:var(--amber);font-weight:600">Moderate.</span> At or above the 0.09 W/m·K proxy. Check foam expansion ratio and test repeatability.`;
+  else m.innerHTML=`<span style="color:var(--red);font-weight:600">Weak.</span> Similar to crushed ore cover. Foam may be under-expanded or heat losses present.`;
+
+  const pos=probes.map((_,i)=>(i/(probes.length-1))*(ml+ft));
+  mkC('ch-profile','line',{
+    labels:pos.map(p=>Math.round(p)+'mm'),
+    datasets:[{label:'Temperature',data:probes,borderColor:'#b52828',backgroundColor:'rgba(181,40,40,.06)',
+      pointBackgroundColor:probes.map((_,i)=>i===0||i===np-1?'#b52828':'#bfbbb0'),
+      pointRadius:5,tension:0.35,fill:true}]
+  },{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.y.toFixed(1)+'°C'}}},
+    scales:{x:{title:{display:true,text:'Position from heater (mm)',font:{size:10},color:'#94918a'}},
+      y:{title:{display:true,text:'Temperature (°C)',font:{size:10},color:'#94918a'}}}});
+
+  const ms=MATS.map(m=>({...m,k:m.n==='Your foam'&&isFinite(kf)?kf:m.k})).filter(m=>m.k!==null).sort((a,b)=>a.k-b.k);
+  mkC('ch-mats','bar',{
+    labels:ms.map(m=>m.n),
+    datasets:[{data:ms.map(m=>m.k),backgroundColor:ms.map(m=>m.c+'bb'),borderRadius:2}]
+  },{indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.x.toFixed(3)+' W/m·K'}}},
+    scales:{x:{title:{display:true,text:'k (W/m·K)',font:{size:10},color:'#94918a'}},y:{ticks:{font:{size:10}}}}});
+
+  recalcArr();
+  renderClimate();
+}
+
+// ════════════════════════════════════════
+// SCREEN 2 — ARRHENIUS
+// ════════════════════════════════════════
+function setT1(v,btn){document.querySelectorAll('#seg-t1 .seg-btn').forEach(b=>b.classList.remove('on'));btn.classList.add('on');t1=v;recalcArr();}
+
+function arrR(Ea,T1,T2){return Math.exp(-(Ea*1000)/R_GAS*(1/(T2+273.15)-1/(T1+273.15)));}
+
+function recalcArr(){
+  const Ea=+document.getElementById('a-ea').value;
+  const dT=+document.getElementById('a-dt').value||6.5;
+  const T2=t1+dT;
+  const r=arrR(Ea,t1,T2);
+  const gain=(r-1)*100;
+  const xCu=REF_PROD*(r-1);
+  const rev=xCu*CU_PRICE;
+  ratio=r;
+  arrDT=dT;
+
+  const revGBP=rev/GBP_USD;
+  const moRat=revGBP/MO_COST_YR;
+  const wkRat=revGBP/WK_COST_YR;
+
+  document.getElementById('a-ratio').textContent=r.toFixed(2)+'×';
+  document.getElementById('a-sub').textContent=`T₁ = ${t1}°C  ·  T₂ = ${T2.toFixed(1)}°C  ·  ΔT = +${dT.toFixed(1)}°C  ·  Eₐ = ${Ea} kJ/mol`;
+  const kDisp=document.getElementById('a-k-display');
+  const kHint=document.getElementById('a-k-hint');
+  if(K){kDisp.textContent=K.toFixed(3);if(kHint)kHint.textContent='';}
+  else{kDisp.textContent='0.09 (default)';if(kHint)kHint.textContent='(enter probe readings to update)'}
+  document.getElementById('a-extracu').textContent='~'+Math.round(xCu)+' t';
+  document.getElementById('a-rev').textContent=fM(rev)+'/yr';
+  document.getElementById('ct-mo').textContent=moRat.toFixed(1)+'× below uplift';
+  document.getElementById('ct-wk').textContent=wkRat.toFixed(1)+'× below uplift';
+  document.getElementById('fn-ratio').textContent=r.toFixed(2);
+  document.getElementById('tr1').textContent='ratio = '+r.toFixed(2)+'×';
+
+  const temps=Array.from({length:56},(_,i)=>i-5);
+  const rates=temps.map(t=>t<=0?null:arrR(Ea,25,t));
+  mkC('ch-arr','line',{
+    labels:temps.map(t=>t+'°C'),
+    datasets:[
+      {label:'k(T)/k(25°C)',data:rates,borderColor:'#b52828',backgroundColor:'rgba(181,40,40,.07)',tension:0.4,fill:true,pointRadius:0},
+      {label:'T₁ — no foam',data:temps.map(t=>Math.abs(t-t1)<0.6?arrR(Ea,25,t):null),borderColor:'#1b4480',pointBackgroundColor:'#1b4480',pointRadius:9,showLine:false,pointStyle:'triangle'},
+      {label:'T₂ — with foam',data:temps.map(t=>Math.abs(t-T2)<0.6?arrR(Ea,25,t):null),borderColor:'#27603e',pointBackgroundColor:'#27603e',pointRadius:9,showLine:false},
+      {label:`${t1}°C threshold`,data:Array(56).fill(null).map((_,i)=>i===t1+5?arrR(Ea,25,t1):null),borderColor:'rgba(181,40,40,.3)',borderWidth:1,borderDash:[4,3],pointRadius:0,showLine:false},
+    ]
+  },{plugins:{legend:{position:'bottom',labels:{color:'#94918a',font:{size:10},boxWidth:10}}},
+    scales:{x:{title:{display:true,text:'Heap surface temperature (°C)',font:{size:10},color:'#94918a'},ticks:{maxTicksLimit:12}},
+      y:{title:{display:true,text:'Relative rate k(T)/k(25°C)',font:{size:10},color:'#94918a'}}}});
+}
+
+// ════════════════════════════════════════
+// SCREEN 3 — CLIMATE
+// ════════════════════════════════════════
+const MINES=[
+  {id:'kc',name:'Kennecott / Bingham Canyon',loc:'Utah, USA',lat:40.525,lon:-112.148,
+   pill:'acid',pillLabel:'Acid heap leach (test)',
+   note:'Kennecott test heap (Marsden et al., 2006), primary reference for chalcopyrite acid leaching kinetics. Utah winters regularly bring sub-zero temperatures. Rio Tinto 100% ownership.'},
+  {id:'jc',name:'Johnson Camp (Nuton)',loc:'Arizona, USA',lat:32.148,lon:-110.065,
+   pill:'bio',pillLabel:'Nuton bioleach',
+   note:'Active Nuton bioleach deployment, first copper December 2025. Mild Arizona climate, control case showing minimal winter impact. Demonstrates the model behaves correctly: warm climates gain little.'},
+  {id:'ot',name:'Oyu Tolgoi',loc:'Gobi Desert, Mongolia',lat:43.005,lon:106.843,
+   pill:'illus',pillLabel:'Illustrative only',
+   note:'Illustrative case only. No heap leach operation exists here. Rio Tinto majority ownership via Turquoise Hill. Shown to demonstrate extreme cold-climate potential.'},
+];
+
+function buildMineGrid(){
+  const g=document.getElementById('mine-grid'); g.innerHTML='';
+  MINES.forEach((m,i)=>{
+    const c=document.createElement('div'); c.className='mine-card'+(i===0?' active':'');
+    c.innerHTML=`<div class="mine-radio"></div>
+      <div class="mine-body">
+        <div class="mine-name">${m.name}</div>
+        <div class="mine-loc">📍 ${m.loc}</div>
+        <div class="mine-pill ${m.pill}">${m.pillLabel}</div>
+      </div>`;
+    c.onclick=()=>selMine_(i); g.appendChild(c);
+  });
+}
+
+function selMine_(i){
+  selMine=i;
+  document.querySelectorAll('.mine-card').forEach((c,j)=>c.classList.toggle('active',j===i));
+  document.getElementById('oyu-card').style.display=i===2?'block':'none';
+  loadWx(i);
+}
+
+function setTd(v,btn){document.querySelectorAll('#seg-td .seg-btn').forEach(b=>b.classList.remove('on'));btn.classList.add('on');tdiff=v;renderClimate();}
+
+function foamDT(k,Lm,dTia){
+  if(!k||!isFinite(k)||k<=0)return 0;
+  const Rf=Lm/k;
+  return dTia*Rf/(Rf+R_AIR);
+}
+
+async function loadWx(i){
+  const m=MINES[i];
+  const ws=document.getElementById('weather-status');
+  ws.textContent='Loading weather data for '+m.name+'…'; ws.className='callout amber';
+  if(wxCache[m.id]){renderClimate();return;}
+  try{
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${m.lat}&longitude=${m.lon}&daily=temperature_2m_mean,temperature_2m_min&past_days=365&forecast_days=0&timezone=auto`;
+    const res=await fetch(url); if(!res.ok)throw new Error();
+    const d=await res.json();
+    if(d.daily&&d.daily.temperature_2m_mean){
+      const mn=Array(12).fill(0),mi=Array(12).fill(0),cnt=Array(12).fill(0);
+      d.daily.time.forEach((t,i)=>{
+        const mo=new Date(t).getMonth();
+        if(d.daily.temperature_2m_mean[i]!==null){mn[mo]+=d.daily.temperature_2m_mean[i];mi[mo]+=d.daily.temperature_2m_min[i];cnt[mo]++;}
+      });
+      wxCache[m.id]={mean:mn.map((s,i)=>cnt[i]>0?+(s/cnt[i]).toFixed(1):null),min:mi.map((s,i)=>cnt[i]>0?+(s/cnt[i]).toFixed(1):null)};
+    }else throw new Error();
+    ws.className='callout green';
+    ws.textContent='✓ Weather loaded (Open-Meteo, past 12 months).';
+  }catch(e){
+    const fb={
+      kc:{mean:[-2.5,0.2,4.8,10.2,15.6,20.8,25.2,24.1,18.3,11.4,3.1,-1.8],min:[-8.2,-5.4,-1.2,3.8,9.1,14.5,19.2,17.8,11.6,4.2,-2.8,-7.1]},
+      jc:{mean:[8.2,10.1,13.8,18.4,23.6,29.1,32.4,31.0,26.8,20.3,12.6,8.0],min:[1.2,2.8,5.4,9.6,14.2,19.8,24.1,22.6,17.4,10.1,3.8,0.8]},
+      ot:{mean:[-22.1,-18.4,-9.2,2.1,11.8,18.9,21.4,19.6,11.2,-2.4,-14.1,-20.3],min:[-30.2,-26.8,-18.4,-6.2,2.4,9.8,13.2,11.4,2.8,-10.6,-22.4,-28.8]}
+    };
+    wxCache[m.id]=fb[m.id];
+    ws.className='callout amber';
+    ws.textContent='⚠ Live API unavailable. Using published climatological averages.';
+  }
+  renderClimate();
+}
+
+function renderClimate(){
+  const m=MINES[selMine], w=wxCache[m.id];
+  if(!w)return;
+  const thresh=+document.getElementById('c-thresh').value;
+  const dT=foamDT(K,0.05,tdiff);
+  const tFoam=w.mean.map(t=>t!==null?+(t+dT).toFixed(1):null);
+  const mnf=w.mean.filter(t=>t!==null&&t>=thresh).length;
+  const mf=tFoam.filter(t=>t!==null&&t>=thresh).length;
+  const ex=mf-mnf;
+  extra=ex;
+
+  document.getElementById('c-dt').textContent=K?'+'+dT.toFixed(1):'? (enter k in Step 01)';
+  document.getElementById('c-k').textContent=K?K.toFixed(3):'?';
+  document.getElementById('c-extra').textContent=ex>0?'+'+ex:ex.toString();
+  document.getElementById('c-mine-label').textContent='months recovered: '+m.name;
+  document.getElementById('c-sub').textContent=`Without foam: ${mnf} months above ${thresh}°C · With foam: ${mf} months`;
+  document.getElementById('c-meaning').textContent=m.note;
+  document.getElementById('c-chart-label').textContent=m.name+': monthly mean surface temperature';
+  document.getElementById('fn-months').textContent=(ex>0?'+':'')+ex+' months';
+  document.getElementById('tr2').textContent=(ex>0?'+':'')+ex+' months';
+
+  mkC('ch-climate','bar',{
+    labels:MONTHS,
+    datasets:[
+      {label:'Ambient (no foam)',data:w.mean,backgroundColor:w.mean.map(t=>t!==null&&t<thresh?'rgba(181,40,40,.7)':'rgba(27,68,128,.55)'),borderRadius:2,order:2},
+      {label:'With foam',data:tFoam,type:'line',borderColor:'#27603e',backgroundColor:'rgba(39,96,62,.07)',tension:0.4,pointRadius:4,pointBackgroundColor:tFoam.map(t=>t<thresh?'#b52828':'#27603e'),fill:false,order:1},
+      {label:thresh+'°C threshold',data:Array(12).fill(thresh),type:'line',borderColor:'rgba(181,40,40,.5)',borderWidth:1.5,borderDash:[5,4],pointRadius:0,fill:false,order:0},
+    ]
+  },{plugins:{legend:{position:'bottom',labels:{color:'#94918a',font:{size:10},boxWidth:10}}},
+    scales:{x:{grid:{display:false}},y:{title:{display:true,text:'Surface temp (°C)',font:{size:10},color:'#94918a'},afterDataLimits:ax=>{ax.min=Math.min(ax.min||-1,-5);}}}});
+
+  const cold=12-mf;
+  document.getElementById('tbar-wrap').innerHTML=`
+    <div class="tbar">
+      <div class="tseg" style="flex:${mnf};background:#1b4480">${mnf>1?mnf+'mo':mnf===1?'1mo':''}</div>
+      <div class="tseg" style="flex:${Math.max(ex,0)};background:#27603e">${ex>0?'+'+ex+'mo':''}</div>
+      <div class="tseg" style="flex:${Math.max(cold,0)};background:#b52828">${cold>0?cold+'mo':''}</div>
+    </div>
+    <div class="tlegend" style="margin-top:.35rem">
+      <span style="color:#1b4480">■ operational without foam</span>
+      <span style="color:#27603e">■ gained with foam</span>
+      <span style="color:#b52828">■ still below threshold</span>
+    </div>`;
+
+  document.getElementById('mintemp-card').style.display='block';
+  mkC('ch-mintemp','bar',{
+    labels:MONTHS,
+    datasets:[{label:'Mean daily minimum',data:w.min,backgroundColor:w.min.map(t=>t<0?'rgba(181,40,40,.75)':'rgba(90,87,80,.45)'),borderRadius:2}]
+  },{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.y.toFixed(1)+'°C'}}},
+    scales:{x:{grid:{display:false}},y:{title:{display:true,text:'Mean daily min (°C)',font:{size:10},color:'#94918a'},afterDataLimits:ax=>{ax.min=Math.min(ax.min||-1,-5);}}}});
+}
+
+// ════════════════════════════════════════
+// SCREEN 4 — SHELL
+// ════════════════════════════════════════
+function setSh(v,btn){document.querySelectorAll('#seg-sh .seg-btn').forEach(b=>b.classList.remove('on'));btn.classList.add('on');shellT=v;recalcShell();}
+
+function recalcShell(){
+  const W=+document.getElementById('sh-w').value;
+  const L=+document.getElementById('sh-l').value;
+  const H=+document.getElementById('sh-h').value;
+  const slope=+document.getElementById('sh-sl').value;
+  const shell=shellT;
+  const Wt=Math.max(W-2*slope*H,W*0.1);
+  const totV=0.5*(W+Wt)*H*L;
+  const sL=Math.sqrt(H*H+(slope*H)*(slope*H));
+  const shV=shell*(2*sL*L+Wt*L);
+  const pct=(shV/totV)*100;
+  shellPct=pct;
+
+  document.getElementById('sh-pct').textContent=pct.toFixed(1)+'%';
+  document.getElementById('sh-vol').textContent=fN(shV,0);
+  document.getElementById('sh-total').textContent=fN(totV,0);
+  document.getElementById('fn-shell').textContent=pct.toFixed(1)+'%';
+  document.getElementById('tr3').textContent='shell = '+pct.toFixed(1)+'%';
+}
+
+// ════════════════════════════════════════
+// SCREEN 5 — SUMMARY
+// ════════════════════════════════════════
+function buildSummary(){
+  const xCu=REF_PROD*(ratio-1);
+  const rev=xCu*CU_PRICE;
+  const revGBP=rev/GBP_USD;
+  const moRat=revGBP/MO_COST_YR;
+  const wkRat=revGBP/WK_COST_YR;
+  const mineName=MINES[selMine]?.name||'selected site';
+
+  document.getElementById('ss-k').textContent=K?K.toFixed(3):'—';
+  document.getElementById('ss-ratio').textContent=ratio?ratio.toFixed(2)+'×':'—';
+  document.getElementById('ss-months').textContent=extra!==null?(extra>0?'+'+extra:extra):'—';
+  document.getElementById('ss-shell').textContent=shellPct?shellPct.toFixed(1)+'%':'—';
+  document.getElementById('ss-rev').textContent=fM(rev)+'/yr';
+  document.getElementById('ss-rev2').textContent=fM(rev)+'/yr';
+  document.getElementById('ss-rmo').textContent=moRat.toFixed(1)+'× below uplift';
+  document.getElementById('ss-rwk').textContent=wkRat.toFixed(1)+'× below uplift';
+  document.getElementById('tr4').textContent='complete';
+
+  document.getElementById('sum-narrative').innerHTML=
+    `The Kennecott chalcopyrite test heap produced approximately <strong>484 t Cu/yr from 6 ha</strong> of leach pad
+    (Marsden et al., 2006). At k = <strong>${K?K.toFixed(3):'0.09'} W/m·K</strong>, a surface temperature uplift of
+    <strong>+${arrDT.toFixed(1)}°C</strong> increases the Arrhenius rate constant by <strong>${ratio?ratio.toFixed(2):'—'}×</strong>
+    (Eₐ = 80 kJ/mol, Kaplun et al., 2011). Applied to the reference heap, this is a theoretical ceiling of approximately
+    <strong>~${Math.round(REF_PROD*(ratio-1))} additional tonnes of copper per year</strong>,
+    worth <strong>~${fM(rev)}</strong> at $9,500/t.
+    At <strong>${mineName}</strong>, temperature records indicate foam could recover up to
+    <strong>${extra!==null?(extra>0?'+'+extra:extra):'—'} operational month${Math.abs(extra)!==1?'s':''} per year</strong>
+    currently below the leaching threshold. The outer
+    <strong>${shellPct?shellPct.toFixed(1):'—'}%</strong> of heap volume sits in the cold shell zone during winter.
+    At monthly reapplication across the 60,000 m² reference heap, material cost is approximately
+    <strong>1/${Math.round(moRat)} of the theoretical revenue uplift</strong>.`;
+}
+
+// ════════════════════════════════════════
+// INIT
+// ════════════════════════════════════════
+window.addEventListener('load',()=>{
+  buildProbes();
+  buildMineGrid();
+  recalcArr();
+  recalcShell();
+  selMine_(0);
+});
+</script>
+</body>
+</html>
